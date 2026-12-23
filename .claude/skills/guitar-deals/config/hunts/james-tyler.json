@@ -1,0 +1,22 @@
+{
+  "name": "james-tyler",
+  "description": "James Tyler Guitars, USA- or Japan-made. Line 6 'James Tyler Variax' modeling guitars are a different product and are excluded.",
+  "require_match": true,
+  "require_category": ["本体"],
+  "brand_rules": [
+    {"match": ["variax", "line\\s*6", "jtv-?\\d"], "skip": true},
+    {"match": ["james\\W*tyler", "ジェ[ー]?[イ]?ム[スズ][・\\s]*[タテ]イラー"], "brand": "james tyler"}
+  ],
+  "model_rules": [
+    {"match": ["studio\\s*elite", "スタジオ\\s*エリート"], "model_family": "studio elite"},
+    {"match": ["studio\\s*standard", "スタジオ\\s*スタンダード"], "model_family": "studio standard"},
+    {"match": ["burning\\s*water", "バーニング\\s*ウォーター"], "model_family": "burning water"},
+    {"match": ["mongoose", "マングース"], "model_family": "mongoose"},
+    {"match": ["hollow", "ホロウ"], "model_family": "hollow classic"},
+    {"match": ["classic", "クラシック"], "model_family": "classic"}
+  ],
+  "origin_rules": [
+    {"match": ["(?<![a-z])usa(?![a-z])", "u\\.s\\.a", "米国製", "アメリカ製"], "tier": "us"},
+    {"match": ["japan", "日本製", "(?<![a-z])mij(?![a-z])", "ジャパン", "国産"], "tier": "mij"}
+  ]
+}

@@ -11,3 +11,12 @@
 # id, URL); never republish shop images or descriptions. Status: UNRESOLVED, the site returns HTTP 403 to the bot.
 # robots.txt allows generic bots (User-agent: *) except /images/, /shopmaster/, /webmaster/.
 www.digimart.net
+
+# yahoo auctions: approved by Erick on 2026-12-23. Reviewed so far: the ガイドライン page
+# (auctions.yahoo.co.jp/special/html/guidelines.html) has no clause on automated access; 6(2) bans collecting other
+# users' personal data or posted content beyond what a transaction needs, so store listing facts only and never
+# seller/bidder data. NOT yet read: LINEヤフー共通利用規約 (lycorp.co.jp/ja/company/terms/) and the ガイドライン細則
+# (guide-ec.yahoo.co.jp/notice/rules/auc/detailed_regulations.html), which define prohibited acts.
+# robots.txt: wildcard rules, enforced by the bot's RFC 9309 matcher. Item pages are open; some search URLs are not.
+# Exact-host match: if item pages redirect to page.auctions.yahoo.co.jp, the bot stops until that host is added too.
+auctions.yahoo.co.jp

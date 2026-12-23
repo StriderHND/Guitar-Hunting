@@ -23,8 +23,11 @@ Early stage. The repository is newly created and the structure below will change
 .
 ├── .claude/skills/guitar-deals/   # skill: ingest, diff, baselines, deal scoring
 │   ├── SKILL.md
-│   ├── config/rules.json          # threshold, min samples, allowlist, exclusions
-│   └── scripts/deals.py           # SQLite store (no network) + tests
+│   ├── config/rules.json          # threshold, min samples, auction window, allowlist, exclusions
+│   ├── references/yahoo-auctions.md  # verified URL shapes, commands, auction pricing rules
+│   └── scripts/
+│       ├── deals.py               # SQLite store (no network)
+│       └── extract_yahoo.py       # Yahoo Auctions results page -> normalized listings
 ├── scrapers/
 │   ├── polite_fetch.py            # GuitarHuntingBot: honest UA, robots.txt, rate limits
 │   └── approved_hosts.txt         # hosts whose terms have been reviewed
@@ -32,8 +35,9 @@ Early stage. The repository is newly created and the structure below will change
 ```
 
 Fetching and analysis are deliberately separate. The bot only fetches, and refuses any
-host that hasn't been reviewed. The skill reads pages, extracts listings, and uses the
-store to compute what changed and what is underpriced.
+host that hasn't been reviewed. An extractor turns a fetched page into listings, and the
+store computes what changed and what is underpriced. Yahoo Auctions is supported end to
+end; Digimart currently returns HTTP 403 to the bot.
 
 ## License
 

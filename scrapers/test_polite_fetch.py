@@ -231,6 +231,24 @@ class RobotsRulesTests(unittest.TestCase):
         self.assertFalse(pf.RobotsRules.deny_everything().can_fetch("https://x.test/"))
         self.assertTrue(pf.RobotsRules.allow_everything().can_fetch("https://x.test/"))
 
+    def test_query_disallow_beats_path_only_allow_even_when_allow_is_longer(self):
+        # Yahoo: "Allow: /closedsearch/closedsearch" (26 chars) outweighs "Disallow: /closedsearch/*?*istatus="
+        # (25 chars) by pure length, but the site clearly means to forbid the parameter.
+        robots = (
+            "User-agent: *\nDisallow: /closedsearch/\n"
+            "Disallow: /closedsearch/*?*istatus=\nDisallow: /closedsearch/*?*n=\n"
+            "Allow: /closedsearch/closedsearch\n"
+        )
+        self.assertTrue(self.allowed(robots, "/closedsearch/closedsearch?p=strat"))
+        self.assertTrue(self.allowed(robots, "/closedsearch/closedsearch?p=strat&b=51"))
+        self.assertFalse(self.allowed(robots, "/closedsearch/closedsearch?p=strat&istatus=2"))
+        self.assertFalse(self.allowed(robots, "/closedsearch/closedsearch?p=strat&n=100"))
+        self.assertFalse(self.allowed(robots, "/closedsearch/other"))
+
+    def test_longer_allow_with_query_still_beats_shorter_disallow(self):
+        robots = "User-agent: *\nDisallow: /a/*?*x=\nAllow: /a/page?x=1\n"
+        self.assertTrue(self.allowed(robots, "/a/page?x=1"))
+
 
 if __name__ == "__main__":
     unittest.main()

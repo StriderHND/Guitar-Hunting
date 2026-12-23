@@ -2,6 +2,7 @@
   "threshold": 0.75,
   "min_samples": 5,
   "rolling_days": 90,
+  "auction_window_hours": 24,
   "top_n": 20,
   "allowlist": [],
   "exclude_keywords": [

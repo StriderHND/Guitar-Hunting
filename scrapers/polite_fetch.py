@@ -145,13 +145,18 @@ class RobotsRules:
             return False
         parts = urllib.parse.urlsplit(url)
         target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        best: tuple[int, bool] | None = None
-        for allow, pattern, regex in self._rules:
-            if regex.match(target):
-                candidate = (len(pattern), allow)  # longer wins; on a tie Allow (True) wins
-                if best is None or candidate > best:
-                    best = candidate
-        return True if best is None else best[1]
+        matches = [(allow, pattern) for allow, pattern, regex in self._rules if regex.match(target)]
+        if not matches:
+            return True
+        allow, pattern = max(matches, key=lambda m: (len(m[1]), m[0]))  # longest wins; Allow wins ties
+        # Deliberately stricter than RFC 9309: sites use a path-only "Allow: /x" as an exception to
+        # "Disallow: /x/" and "Disallow: /x/*?*param=" to forbid parameters. By pure length the
+        # Allow can outweigh the parameter rule (Yahoo: 26 vs 25 chars), which is not what the site
+        # means. So a matching query-specific Disallow beats a path-only Allow. This only ever
+        # refuses more, never less.
+        if allow and "?" not in pattern and any(not a and "?" in p for a, p in matches):
+            return False
+        return allow
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
