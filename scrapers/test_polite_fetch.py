@@ -1,6 +1,7 @@
 """Tests for polite_fetch. They use an in-memory fake transport, so no sockets or real sites."""
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -95,6 +96,18 @@ class PoliteFetchTests(unittest.TestCase):
         with self.assertRaises(pf.Blocked):
             fetcher.fetch(u("/page"))
         self.assertEqual(len(transport.requests), sent, "cooldown must prevent any further request")
+
+    def test_block_records_what_kind_of_no_it_was(self):
+        page = b"<html><head><title>Just a moment...</title></head></html>"
+        headers = {"Server": "cloudflare", "cf-mitigated": "challenge"}
+        fetcher, _ = self.fetcher({u("/robots.txt"): ROBOTS_OK, u("/a"): (403, headers, page)})
+        with self.assertRaises(pf.Blocked) as caught:
+            fetcher.fetch(u("/a"))
+        for expected in ("HTTP 403", "cf-mitigated=challenge", "served by Cloudflare", "Just a moment"):
+            self.assertIn(expected, str(caught.exception))
+        record = json.loads((self.state / f"blocked_{HOST}.json").read_text())
+        self.assertEqual((record["status"], record["backend"]), (403, "http"))
+        self.assertIn("Just a moment", record["detail"])
 
     def test_cooldown_survives_a_new_fetcher_instance(self):
         routes = {u("/robots.txt"): ROBOTS_OK, u("/page"): (429, {}, b"slow down")}

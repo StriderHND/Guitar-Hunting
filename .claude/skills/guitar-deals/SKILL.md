@@ -19,7 +19,7 @@ All paths are relative to the repo root. Scripts live in `.claude/skills/guitar-
 | Site | Status | Notes |
 |---|---|---|
 | Yahoo! Auctions Japan | Works end to end | Read `references/yahoo-auctions.md` first: URL shapes, the exact commands, and auction pricing rules. |
-| Digimart | Blocked | The site returns HTTP 403 to the bot. Don't work around it; ask the user. |
+| Digimart | Blocked | HTTP 403 / bot challenge to both the plain bot and `--browser` (2026-12-23). Cloudflare bot management is on. Don't work around it; ask the user. |
 | Anything else | Not set up | Needs the host reviewed and added to `scrapers/approved_hosts.txt` by the user. |
 
 If the user asks for a site that has no note, you can still work from the generic steps below, but check robots.txt behavior through the bot first and say what you find.
@@ -37,6 +37,8 @@ python3 scrapers/polite_fetch.py "<url>" > data/<name>.html
 ```
 
 The page body goes to stdout and the HTTP status to stderr. The bot paces itself (about 5 s per host), caches pages for 6 h, and obeys robots.txt, so repeat fetches are cheap and polite.
+
+For a site that only renders with JavaScript, add `--browser` (headless Chromium, `scrapers/browser_transport.py`). It is the same bot: same honest User-Agent, same approved-host and robots.txt checks on every request the page makes, same pacing, same cooldown (recorded separately from the plain client's). It does not make a blocked site fetchable and is not meant to.
 
 Exit codes matter. **2** means the bot refused (host not approved, or robots.txt disallows the URL). **3** means the site blocked us (403/429/503 or a bot challenge) and the host is now on cooldown. On either, stop fetching that site and report it. Never retry, change the user agent, use another fetch tool for the same site, or try to get past a challenge. A site that says no has said no, and the bot's cooldown exists so one bad run doesn't turn into hammering.
 

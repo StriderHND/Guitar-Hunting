@@ -8,8 +8,10 @@
 # digimart: terms at https://www.digimart.net/term/ reviewed by Erick on 2026-12-23. No clause mentions bots or
 # automated access, but 第8条 prohibits 無断転載・流用・再加工・流布・販売 of site content, and acts that
 # obstruct (or risk obstructing) site/shop operations. Keep use private, low-rate, and facts-only (title, price,
-# id, URL); never republish shop images or descriptions. Status: UNRESOLVED, the site returns HTTP 403 to the bot.
-# robots.txt allows generic bots (User-agent: *) except /images/, /shopmaster/, /webmaster/.
+# id, URL); never republish shop images or descriptions. Status: BLOCKED. The site returned HTTP 403 to the plain
+# bot and, on 2026-12-23, to the headless-browser backend too (Cloudflare bot management). Nothing further was tried.
+# robots.txt allows generic bots (User-agent: *) except /images/, /shopmaster/, /webmaster/. It also carries
+# Cloudflare content signals: search=yes, ai-train=no, use=reference (ai-input is not stated either way).
 www.digimart.net
 
 # yahoo auctions: approved by Erick on 2026-12-23. Reviewed so far: the ガイドライン page

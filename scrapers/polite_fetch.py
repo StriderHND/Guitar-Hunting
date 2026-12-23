@@ -15,9 +15,14 @@ Rules the bot follows (they are the point of this module, not options):
   The host goes on cooldown and the fetch fails. The bot does NOT retry, change its
   identity, or try to solve challenges.
 
+Pages that only render with JavaScript can be loaded in headless Chromium instead
+(``--browser``, see browser_transport.py). Every rule above still applies, the User-Agent is still
+the honest bot one, and there is no stealth and no challenge solving.
+
 Standard library only. Usage:
 
     python3 scrapers/polite_fetch.py https://example.com/some/page
+    python3 scrapers/polite_fetch.py --browser https://example.com/some/page
 """
 from __future__ import annotations
 
@@ -188,6 +193,19 @@ def _looks_blocked(status: int, headers: dict[str, str], body: bytes) -> bool:
     return b"just a moment" in head or b"cf-chl" in head or b"attention required" in head
 
 
+def _block_detail(status: int, headers: dict[str, str], body: bytes) -> str:
+    """One line on what kind of 'no' this was, so a human can tell a WAF rule from a challenge page."""
+    bits = [f"HTTP {status}"]
+    if headers.get("cf-mitigated"):
+        bits.append(f"cf-mitigated={headers['cf-mitigated']}")
+    if "cloudflare" in headers.get("server", "").lower():
+        bits.append("served by Cloudflare")
+    title = re.search(rb"<title[^>]*>(.*?)</title>", body[:8192], re.I | re.S)
+    if title:
+        bits.append("page title: " + title.group(1).decode("utf-8", "replace").strip()[:80])
+    return ", ".join(bits)
+
+
 class PoliteFetcher:
     def __init__(
         self,
@@ -199,10 +217,20 @@ class PoliteFetcher:
         timeout: float = 20.0,
         user_agent: str = USER_AGENT,
         transport=None,
+        backend: str = "http",
     ) -> None:
         """`transport(url, headers) -> (status, headers, body)` is swappable so tests can run
-        without sockets. The default speaks real HTTP via urllib."""
+        without sockets. The default speaks real HTTP via urllib. A transport that is a headless
+        browser (browser_transport.BrowserTransport) is handed `_browser_may_load` so that every
+        request the page makes is held to the same approved-host + robots.txt rules.
+
+        `backend` names the transport in the cooldown record: a block recorded for the plain HTTP
+        client does not stop the browser from making its own single, honest attempt, and vice versa.
+        """
         self._transport = transport or self._urllib_transport
+        self.backend = backend
+        if hasattr(self._transport, "set_policy"):
+            self._transport.set_policy(self._browser_may_load)
         self.approved_hosts = {h.lower() for h in approved_hosts}
         self.state_dir = Path(state_dir)
         self.min_delay = min_delay
@@ -253,7 +281,21 @@ class PoliteFetcher:
             )
 
     def _blocked_file(self, host: str) -> Path:
-        return self.state_dir / f"blocked_{_safe(host)}.json"
+        prefix = "" if self.backend == "http" else f"{_safe(self.backend)}_"
+        return self.state_dir / f"blocked_{prefix}{_safe(host)}.json"
+
+    def _browser_may_load(self, url: str, resource_type: str) -> bool:
+        """Policy for a headless browser: may it make this request (navigation, redirect hop, script,
+        XHR...)? Only approved hosts, and only what that host's robots.txt allows. robots.txt itself is
+        always loadable. The host's rules are known by then because `fetch` loads them before the page."""
+        parts = urllib.parse.urlsplit(url)
+        host = parts.netloc.lower()
+        if parts.scheme not in ("http", "https") or host not in self.approved_hosts:
+            return False
+        if parts.path == "/robots.txt":
+            return True
+        rules = self._robots.get(host)
+        return rules is not None and rules.can_fetch(url)
 
     def _check_cooldown(self, host: str) -> None:
         try:
@@ -267,15 +309,17 @@ class PoliteFetcher:
                 f"{int(remaining // 60)} more minutes. Not retrying."
             )
 
-    def _mark_blocked(self, host: str, status: int) -> None:
-        self._blocked_file(host).write_text(json.dumps({"at": time.time(), "status": status}))
+    def _mark_blocked(self, host: str, status: int, detail: str = "") -> None:
+        record = {"at": time.time(), "status": status, "backend": self.backend, "detail": detail}
+        self._blocked_file(host).write_text(json.dumps(record))
 
     def _raise_if_blocked(self, host: str, status: int, headers: dict[str, str], body: bytes) -> None:
         if _looks_blocked(status, headers, body):
-            self._mark_blocked(host, status)
+            detail = _block_detail(status, headers, body)
+            self._mark_blocked(host, status, detail)
             raise Blocked(
-                f"{host} blocked the request (HTTP {status} / bot challenge). The bot stops "
-                "here and will not retry or work around it."
+                f"{host} blocked the request ({detail}). The bot stops here and will not retry or "
+                "work around it."
             )
 
     def _check_robots(self, scheme: str, host: str, url: str) -> None:
@@ -362,9 +406,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch one page politely (see module docstring).")
     parser.add_argument("url")
     parser.add_argument("--no-cache", action="store_true", help="ignore the on-disk page cache")
+    parser.add_argument(
+        "--browser", action="store_true",
+        help="load the page in headless Chromium (for JavaScript-rendered pages). Same rules, same "
+             "honest User-Agent; no stealth and no challenge solving. See browser_transport.py.",
+    )
     args = parser.parse_args(argv)
 
-    fetcher = PoliteFetcher(load_approved_hosts())
+    if args.browser:
+        from browser_transport import BrowserTransport  # imported lazily: the plain bot never needs it
+
+        fetcher = PoliteFetcher(load_approved_hosts(), transport=BrowserTransport(), backend="browser")
+    else:
+        fetcher = PoliteFetcher(load_approved_hosts())
     try:
         result = fetcher.fetch(args.url, use_cache=not args.no_cache)
     except Blocked as err:
