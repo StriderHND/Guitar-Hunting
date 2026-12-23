@@ -1,0 +1,6 @@
+# Hosts GuitarHuntingBot is allowed to fetch. One per line, exact match (include :port if non-default).
+#
+# Add a host ONLY after you have:
+#   1. read the site's terms of use (利用規約) and confirmed automated access is permitted, and
+#   2. read its robots.txt.
+# The bot refuses anything not listed here. Leave this file empty until a site has been reviewed.
