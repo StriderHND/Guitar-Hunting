@@ -1,0 +1,14 @@
+{
+  "threshold": 0.75,
+  "min_samples": 5,
+  "rolling_days": 90,
+  "top_n": 20,
+  "allowlist": [],
+  "exclude_keywords": [
+    "junk", "ジャンク",
+    "for parts", "parts only", "パーツ取り", "部品取り",
+    "body only", "ボディのみ",
+    "neck only", "ネックのみ",
+    "replica", "レプリカ"
+  ]
+}

@@ -21,10 +21,19 @@ Early stage. The repository is newly created and the structure below will change
 
 ```
 .
-├── skills/     # AI skills for searching, parsing, and evaluating listings
-├── scrapers/   # Site-specific scraping logic
+├── .claude/skills/guitar-deals/   # skill: ingest, diff, baselines, deal scoring
+│   ├── SKILL.md
+│   ├── config/rules.json          # threshold, min samples, allowlist, exclusions
+│   └── scripts/deals.py           # SQLite store (no network) + tests
+├── scrapers/
+│   ├── polite_fetch.py            # GuitarHuntingBot: honest UA, robots.txt, rate limits
+│   └── approved_hosts.txt         # hosts whose terms have been reviewed
 └── README.md
 ```
+
+Fetching and analysis are deliberately separate. The bot only fetches, and refuses any
+host that hasn't been reviewed. The skill reads pages, extracts listings, and uses the
+store to compute what changed and what is underpriced.
 
 ## License
 
