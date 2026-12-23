@@ -177,6 +177,28 @@ class ExtractYahooTests(unittest.TestCase):
         self.assertEqual((summary["skipped"]["excluded_by_profile"], summary["skipped"]["outside_profile"]), (1, 1))
         self.assertEqual(summary["unclassified"], 0)
 
+    def test_item_page_facts_exclude_seller_and_images(self):
+        detail = {
+            "auctionId": "b1256857022", "title": "James Tyler Japan Studio Elite", "price": 330000, "initPrice": 330000,
+            "bids": 0, "biddersNum": 0, "watchListNum": 23, "conditionName": "やや傷や汚れあり",
+            "endTime": "2026-12-23T22:15:35+09:00", "isAutomaticExtension": True, "isWorldwideDelivery": False,
+            "itemReturnable": {"allowed": False}, "chargeForShipping": "winner",
+            "category": {"path": [{"name": "楽器、器材"}, {"name": "ギター"}, {"name": "本体"}]},
+            "descriptionHtml": "状態は良好です<br>シリアル J20123 &amp; ケース<br><br><br><p>送料別</p>",
+            "seller": {"displayName": "SHOULD-NEVER-APPEAR"}, "img": [{"image": "https://img.example/a.jpg"}],
+        }
+        data = {"props": {"pageProps": {"initialState": {"item": {"detail": {"item": detail}}}}}}
+        page_html = f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>'
+        facts = ey.item_facts(ey.load_next_data(page_html))
+        self.assertEqual((facts["item_id"], facts["bids"], facts["watchers"], facts["returnable"]), ("b1256857022", 0, 23, False))
+        self.assertEqual(facts["category"], ["楽器、器材", "ギター", "本体"])
+        self.assertEqual(facts["description_text"], "状態は良好です\nシリアル J20123 & ケース\n送料別")
+        blob = json.dumps(facts, ensure_ascii=False)
+        self.assertNotIn("SHOULD-NEVER-APPEAR", blob)
+        self.assertNotIn("img.example", blob)
+        with self.assertRaises(ValueError):
+            ey.item_facts({"props": {}})
+
     def test_rows_flow_into_the_store(self):
         import deals
         rows, _ = run([item(), item("q1234567", isFixedPrice=True, price=80000)])

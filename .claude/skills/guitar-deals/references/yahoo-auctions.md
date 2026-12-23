@@ -13,7 +13,7 @@ The bot enforces robots.txt, so these lists are for planning, not permission.
 | Live listings | `https://auctions.yahoo.co.jp/search/search?p=<keywords>` | Redirects to `/search/search/<keywords>/0`. The bot follows it and re-checks every hop. 50 results per page, Yahoo's relevance order. |
 | Page N | add `&b=<offset>` | offset = 1 + 50 × (N−1): `b=51`, `b=101`, … Verified: page 2 had 50 different items, same total. |
 | Sold history | `https://auctions.yahoo.co.jp/closedsearch/closedsearch?p=<keywords>` | Newest first, same `b=` paging. |
-| One listing | `https://auctions.yahoo.co.jp/jp/auction/<auctionId>` | Item-page structure *unverified*; read it as text. |
+| One listing | `https://auctions.yahoo.co.jp/jp/auction/<auctionId>` | Verified 2026-12-23: same embedded-JSON layout. Read it with `extract_yahoo.py <page> --mode item`. |
 
 **Not allowed** (robots.txt): sort and filter parameters `s1`, `o1`, `max_sprice`, `n`, `mode`, `type`, `istatus`, `abatch`, `loc_cd`, `new`, `offer`, `shipping`, `pstagefree`, and on closed search also `thumb`, `select`, `aucminprice`, `aucmaxprice`, `jpypayment`. Also `/members/`, `/search/advanced`, and `/topic/music/guitarlabo/`. So you can't ask Yahoo to sort by price or cap it. Everything price-based happens in the store. If the bot refuses a URL, don't hunt for a variant that slips through.
 
@@ -91,4 +91,17 @@ Search both the Latin and katakana spellings (`james tyler`, `ジェームス �
 
 ## Verifying candidates (step 6)
 
-Fetch each candidate's `/jp/auction/<id>` through the bot and read the description for origin and serial-number cues, modifications, refinishes, replaced parts, and shipping terms. Auctions can be won by anyone, so say how many hours are left and that the bid will likely rise. The summary should present these as "ending cheap", not "available at this price".
+```bash
+python3 scrapers/polite_fetch.py "https://auctions.yahoo.co.jp/jp/auction/<id>" > data/item_<id>.html
+python3 .claude/skills/guitar-deals/scripts/extract_yahoo.py data/item_<id>.html --mode item
+```
+
+`--mode item` prints the facts that matter (never seller or image data) plus the description text for you to read. Read the description for origin and serial-number cues, modifications, replaced parts, refinishes, and flaws. Don't paste it into the summary; paraphrase the findings. Then check:
+
+- **Bids.** `bids: 0` means the displayed price is only the seller's starting price. It says nothing about what the market will pay, and watchers on a no-bid auction usually mean it will be bid up. Say so.
+- **Tax.** The item page's `price_shown` appears to be pre-tax for shop listings (¥324,000 where search results and the page text showed ¥356,400, exactly 1.1×). Search and closed rows carry the tax-inclusive figure, so compare those with each other, not with `price_shown`. Private sellers show the same number in both places.
+- **Who can buy.** `ships_worldwide: false` is common: a buyer abroad needs a Japanese forwarding service. `returnable: false` plus "no claim, no return" text is typical for private sellers. Shops usually allow returns for undisclosed defects within about a week. `auto_extends: true` means late bids push the end time out, so the posted end isn't final.
+- **Seller rules.** Some private sellers delete bids from accounts with no ratings (one did here). Worth mentioning if the user is a new account.
+- **Serial numbers.** In this data, Japan-made James Tyler serials start with `J` (e.g. `J8064`, `J20XXX`, where the digits after J can encode the year). Treat it as a cue to confirm origin, not as proof.
+
+Auctions can be won by anyone, so say how many hours are left and that the bid will likely rise. The summary should present these as "ending cheap", not "available at this price".

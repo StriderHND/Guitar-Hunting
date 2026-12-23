@@ -14,6 +14,8 @@ Modes:
           `price` is a current bid for auctions, so rows carry format=auction.
   closed  /closedsearch/closedsearch results: ended auctions. Only auctions that received bids
           appear, and `price` is the final price, so rows carry status=sold.
+  item    one /jp/auction/<id> page: prints a JSON object of facts (bids, condition, end time,
+          shipping/return terms, description text) for the verification step. No rows.
 
 A one-line JSON summary (counts, and totalResultsAvailable for deciding whether a scope was
 fully covered) goes to stderr. Exit code 2 means the page had no result data, which usually
@@ -27,6 +29,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -206,16 +209,52 @@ def extract(data: dict, mode: str, profile: dict | None = None) -> tuple[list[di
     return rows, summary
 
 
+def item_facts(data: dict) -> dict:
+    """Facts from one /jp/auction/<id> page, for the verification step. Never includes seller or image data.
+
+    `price_shown` is what the item page data holds. It appears to be pre-tax for shop listings
+    (¥324,000 where search results and the page text showed ¥356,400 including 10% tax), so don't
+    compare it with the tax-inclusive prices the search/closed extractors emit.
+    """
+    try:
+        item = data["props"]["pageProps"]["initialState"]["item"]["detail"]["item"]
+    except (KeyError, TypeError):
+        raise ValueError("item details not found where expected (layout change?)") from None
+    path = (item.get("category") or {}).get("path") or []
+    text = re.sub(r"<br\s*/?>|</p>|</div>", "\n", item.get("descriptionHtml") or "", flags=re.I)
+    text = re.sub(r"\n\s*\n+", "\n", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()
+    return {
+        "item_id": item.get("auctionId"),
+        "title": item.get("title"),
+        "price_shown": item.get("price"),
+        "start_price": item.get("initPrice"),
+        "bids": item.get("bids"),
+        "bidders": item.get("biddersNum"),
+        "watchers": item.get("watchListNum"),
+        "condition": item.get("conditionName"),
+        "ends_at": item.get("endTime"),
+        "auto_extends": item.get("isAutomaticExtension"),
+        "ships_worldwide": item.get("isWorldwideDelivery"),
+        "returnable": (item.get("itemReturnable") or {}).get("allowed"),
+        "shipping_paid_by": item.get("chargeForShipping"),
+        "category": [n.get("name") for n in path if isinstance(n, dict)],
+        "description_text": text[:6000],
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("page", help="HTML file saved from polite_fetch.py")
-    parser.add_argument("--mode", choices=("open", "closed"), required=True)
+    parser.add_argument("--mode", choices=("open", "closed", "item"), required=True)
     parser.add_argument("--profile", help="hunt profile: a path, or a name from config/hunts/ (e.g. james-tyler)")
     args = parser.parse_args(argv)
     try:
-        html = Path(args.page).read_bytes().decode("utf-8", errors="replace")
+        html_text = Path(args.page).read_bytes().decode("utf-8", errors="replace")
+        if args.mode == "item":
+            print(json.dumps(item_facts(load_next_data(html_text)), ensure_ascii=False, indent=2))
+            return 0
         profile = load_profile(args.profile) if args.profile else None
-        rows, summary = extract(load_next_data(html), args.mode, profile)
+        rows, summary = extract(load_next_data(html_text), args.mode, profile)
     except (ValueError, OSError, KeyError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 2
