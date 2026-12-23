@@ -157,8 +157,79 @@ class PoliteFetchTests(unittest.TestCase):
         sleep.assert_called_once()
         self.assertTrue(29 <= sleep.call_args.args[0] <= 30, sleep.call_args)
 
-    def test_empty_approved_hosts_file_approves_nothing(self):
-        self.assertEqual(pf.load_approved_hosts(), set())
+    def test_approved_hosts_file_parsing(self):
+        path = self.state / "approved.txt"
+        self.assertEqual(pf.load_approved_hosts(path), set(), "a missing file approves nothing")
+        path.write_text("# only comments\n\n   \n", encoding="utf-8")
+        self.assertEqual(pf.load_approved_hosts(path), set(), "comments and blanks approve nothing")
+        path.write_text("# note\nShop.Example  # trailing comment\nother.example:8080\n", encoding="utf-8")
+        self.assertEqual(pf.load_approved_hosts(path), {"shop.example", "other.example:8080"})
+
+
+class RobotsRulesTests(unittest.TestCase):
+    def allowed(self, robots: str, path: str) -> bool:
+        return pf.RobotsRules.parse(robots).can_fetch(f"https://x.test{path}")
+
+    def test_wildcard_in_pattern_is_honored(self):
+        robots = "User-agent: *\nDisallow: /search/*?*mode=\n"
+        self.assertFalse(self.allowed(robots, "/search/search?p=strat&mode=2"))
+        self.assertTrue(self.allowed(robots, "/search/search?p=strat"))
+
+    def test_dollar_anchors_end_of_url(self):
+        robots = "User-agent: *\nDisallow: /*.pdf$\n"
+        self.assertFalse(self.allowed(robots, "/a/b.pdf"))
+        self.assertTrue(self.allowed(robots, "/a/b.pdf.html"))
+
+    def test_longest_match_wins_so_allow_exception_works(self):
+        robots = "User-agent: *\nDisallow: /closedsearch/\nAllow: /closedsearch/closedsearch\n"
+        self.assertTrue(self.allowed(robots, "/closedsearch/closedsearch?p=1"))
+        self.assertFalse(self.allowed(robots, "/closedsearch/other"))
+
+    def test_allow_wins_a_tie(self):
+        self.assertTrue(self.allowed("User-agent: *\nDisallow: /x\nAllow: /x\n", "/x"))
+
+    def test_plain_prefix_and_empty_disallow(self):
+        self.assertFalse(self.allowed("User-agent: *\nDisallow: /members/\n", "/members/me"))
+        self.assertTrue(self.allowed("User-agent: *\nDisallow:\n", "/anything"))
+        self.assertFalse(self.allowed("User-agent: *\nDisallow: /\n", "/anything"))
+
+    def test_our_named_group_overrides_star_group(self):
+        robots = "User-agent: *\nDisallow: /\n\nUser-agent: GuitarHuntingBot\nDisallow: /private/\n"
+        self.assertTrue(self.allowed(robots, "/ok"))
+        self.assertFalse(self.allowed(robots, "/private/x"))
+
+    def test_other_bots_groups_do_not_apply_to_us(self):
+        robots = "User-agent: ClaudeBot\nDisallow: /\n\nUser-agent: *\nDisallow: /members/\n"
+        self.assertTrue(self.allowed(robots, "/ok"))
+        self.assertFalse(self.allowed(robots, "/members/x"))
+
+    def test_split_star_groups_are_merged(self):
+        robots = "User-agent: *\nDisallow: /a/\n\nUser-agent: Foo\nDisallow: /\n\nUser-agent: *\nDisallow: /b/\n"
+        self.assertFalse(self.allowed(robots, "/a/1"))
+        self.assertFalse(self.allowed(robots, "/b/1"))
+        self.assertTrue(self.allowed(robots, "/c/1"))
+
+    def test_comments_and_crawl_delay(self):
+        rules = pf.RobotsRules.parse("User-agent: *  # everyone\nCrawl-delay: 12\nDisallow: /x # no\n")
+        self.assertEqual(rules.crawl_delay, 12.0)
+        self.assertFalse(rules.can_fetch("https://x.test/x"))
+
+    def test_yahoo_shaped_robots(self):
+        robots = (
+            "User-agent: *\n"
+            "Disallow: /members/\nDisallow: /search/advanced\n"
+            "Disallow: /search/*?*mode=\nDisallow: /closedsearch/*?*istatus=\n"
+            "Allow: /closedsearch/closedsearch\n"
+        )
+        self.assertTrue(self.allowed(robots, "/jp/auction/o1257325096"))
+        self.assertTrue(self.allowed(robots, "/search/search?p=fender&va=fender"))
+        self.assertFalse(self.allowed(robots, "/search/search?p=fender&mode=2"))
+        self.assertFalse(self.allowed(robots, "/search/advanced?auccat=0"))
+        self.assertFalse(self.allowed(robots, "/members/anything"))
+
+    def test_deny_and_allow_everything(self):
+        self.assertFalse(pf.RobotsRules.deny_everything().can_fetch("https://x.test/"))
+        self.assertTrue(pf.RobotsRules.allow_everything().can_fetch("https://x.test/"))
 
 
 if __name__ == "__main__":

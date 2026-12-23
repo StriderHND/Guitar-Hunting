@@ -25,6 +25,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -32,7 +33,6 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.robotparser import RobotFileParser
 
 BOT_NAME = "GuitarHuntingBot"
 BOT_VERSION = "0.1"
@@ -77,6 +77,81 @@ class FetchResult:
 
     def text(self, encoding: str = "utf-8") -> str:
         return self.body.decode(encoding, errors="replace")
+
+
+class RobotsRules:
+    """robots.txt rules per RFC 9309, which the stdlib parser does not implement.
+
+    Supports ``*`` and ``$`` in patterns, picks the longest matching rule, and lets Allow win
+    ties. If a group names our bot it is used instead of the ``*`` groups; same-name groups
+    are merged. Python's urllib.robotparser ignores wildcards and uses first-match order, which
+    would let the bot fetch URLs that sites like Yahoo Auctions disallow.
+    """
+
+    def __init__(self, rules=(), crawl_delay: float | None = None, deny_all: bool = False) -> None:
+        self._rules = [(allow, pattern, self._compile(pattern)) for allow, pattern in rules]
+        self.crawl_delay = crawl_delay
+        self._deny_all = deny_all
+
+    @staticmethod
+    def _compile(pattern: str) -> re.Pattern:
+        anchored = pattern.endswith("$")
+        body = pattern[:-1] if anchored else pattern
+        regex = ".*".join(re.escape(part) for part in body.split("*"))
+        return re.compile(regex + (r"\Z" if anchored else ""))
+
+    @classmethod
+    def allow_everything(cls) -> "RobotsRules":
+        return cls()
+
+    @classmethod
+    def deny_everything(cls) -> "RobotsRules":
+        return cls(deny_all=True)
+
+    @classmethod
+    def parse(cls, text: str, agent: str = BOT_NAME) -> "RobotsRules":
+        groups: list[dict] = []
+        current: dict | None = None
+        last_was_agent = False
+        for raw in text.splitlines():
+            key, sep, value = raw.split("#", 1)[0].partition(":")
+            if not sep:
+                continue
+            key, value = key.strip().lower(), value.strip()
+            if key == "user-agent":
+                if current is None or not last_was_agent:
+                    current = {"agents": [], "rules": [], "delay": None}
+                    groups.append(current)
+                current["agents"].append(value.split("/")[0].strip().lower())
+                last_was_agent = True
+                continue
+            last_was_agent = False
+            if current is None:
+                continue
+            if key in ("allow", "disallow") and value:  # an empty Disallow restricts nothing
+                current["rules"].append((key == "allow", value))
+            elif key == "crawl-delay":
+                try:
+                    current["delay"] = float(value)
+                except ValueError:
+                    pass
+        me = agent.lower()
+        chosen = [g for g in groups if me in g["agents"]] or [g for g in groups if "*" in g["agents"]]
+        delays = [g["delay"] for g in chosen if g["delay"] is not None]
+        return cls([r for g in chosen for r in g["rules"]], max(delays) if delays else None)
+
+    def can_fetch(self, url: str) -> bool:
+        if self._deny_all:
+            return False
+        parts = urllib.parse.urlsplit(url)
+        target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        best: tuple[int, bool] | None = None
+        for allow, pattern, regex in self._rules:
+            if regex.match(target):
+                candidate = (len(pattern), allow)  # longer wins; on a tie Allow (True) wins
+                if best is None or candidate > best:
+                    best = candidate
+        return True if best is None else best[1]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -131,7 +206,7 @@ class PoliteFetcher:
         self.timeout = timeout
         self.user_agent = user_agent
         self._opener = urllib.request.build_opener(_NoRedirect)
-        self._robots: dict[str, RobotFileParser] = {}
+        self._robots: dict[str, RobotsRules] = {}
         self._crawl_delay: dict[str, float] = {}
         self.state_dir.mkdir(parents=True, exist_ok=True)
 
@@ -199,23 +274,20 @@ class PoliteFetcher:
             )
 
     def _check_robots(self, scheme: str, host: str, url: str) -> None:
-        rp = self._robots.get(host)
-        if rp is None:
-            rp = self._load_robots(scheme, host)
-            self._robots[host] = rp
-            delay = rp.crawl_delay(BOT_NAME)
-            if delay:
-                self._crawl_delay[host] = float(delay)
-        if not rp.can_fetch(BOT_NAME, url):
+        rules = self._robots.get(host)
+        if rules is None:
+            rules = self._load_robots(scheme, host)
+            self._robots[host] = rules
+            if rules.crawl_delay:
+                self._crawl_delay[host] = rules.crawl_delay
+        if not rules.can_fetch(url):
             raise DisallowedByRobots(f"robots.txt on {host} disallows {url} for {BOT_NAME}")
 
-    def _load_robots(self, scheme: str, host: str) -> RobotFileParser:
+    def _load_robots(self, scheme: str, host: str) -> RobotsRules:
         cache = self.state_dir / f"robots_{_safe(host)}.txt"
-        rp = RobotFileParser()
         try:
             if time.time() - cache.stat().st_mtime < ROBOTS_TTL_SECONDS:
-                rp.parse(cache.read_text(encoding="utf-8").splitlines())
-                return rp
+                return RobotsRules.parse(cache.read_text(encoding="utf-8"))
         except OSError:
             pass
 
@@ -223,15 +295,13 @@ class PoliteFetcher:
         if status == 200 and not _looks_blocked(status, headers, body):
             text = body.decode("utf-8", errors="replace")
             cache.write_text(text, encoding="utf-8")
-            rp.parse(text.splitlines())
-        elif status in (404, 410):
-            rp.allow_all = True
-        elif _looks_blocked(status, headers, body):
+            return RobotsRules.parse(text)
+        if status in (404, 410):
+            return RobotsRules.allow_everything()
+        if _looks_blocked(status, headers, body):
             self._mark_blocked(host, status)
             raise Blocked(f"{host} blocked our robots.txt request (HTTP {status}); stopping.")
-        else:
-            rp.disallow_all = True  # robots.txt unavailable: fail closed
-        return rp
+        return RobotsRules.deny_everything()  # robots.txt unavailable: fail closed
 
     # ---- HTTP, throttling, cache ------------------------------------------------------
 

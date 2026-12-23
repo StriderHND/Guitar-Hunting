@@ -80,3 +80,4 @@ Once the user has the summary, run `candidates --mark-alerted` so tomorrow's rep
 - Data comes from one honest, rate-limited bot and the sites' own pages. If there's no approved source for what the user wants, say so and let them decide: don't route around it.
 - Prices are asking prices unless a listing is explicitly `sold`. Don't call a result "market value"; call it the rolling median asking price.
 - Keep personal data out of the database. Seller names and contact details aren't needed.
+- Store listing facts only: title, price, item ID, URL, condition. Don't copy shop photos or product descriptions into the database or the summary. They belong to the shops, and marketplace terms (Digimart's 第8条, for one) prohibit reproducing and redistributing them. The summary links to the listing instead.

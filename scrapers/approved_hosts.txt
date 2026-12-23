@@ -4,3 +4,10 @@
 #   1. read the site's terms of use (利用規約) and confirmed automated access is permitted, and
 #   2. read its robots.txt.
 # The bot refuses anything not listed here. Leave this file empty until a site has been reviewed.
+
+# digimart: terms at https://www.digimart.net/term/ reviewed by Erick on 2026-12-23. No clause mentions bots or
+# automated access, but 第8条 prohibits 無断転載・流用・再加工・流布・販売 of site content, and acts that
+# obstruct (or risk obstructing) site/shop operations. Keep use private, low-rate, and facts-only (title, price,
+# id, URL); never republish shop images or descriptions. Status: UNRESOLVED, the site returns HTTP 403 to the bot.
+# robots.txt allows generic bots (User-agent: *) except /images/, /shopmaster/, /webmaster/.
+www.digimart.net
